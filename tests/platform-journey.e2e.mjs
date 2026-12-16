@@ -22,6 +22,14 @@ const adminEmail = `journey-admin-${suffix}@qidra.invalid`;
 const investorPassword = "Journey-Strong-2026!";
 const investorResetPassword = "Journey-Reset-2026!";
 const adminPassword = "Journey-Admin-2026!";
+// Dividend periods follow the run date: participations confirmed today must fall inside the first period
+// (the periods were fixed at 2026-11 and 2026-12, so the journey broke once the calendar passed November).
+function monthPeriod(offset) {
+  const now = new Date();
+  const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + offset, 1));
+  const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + offset + 1, 0));
+  return { periodStart: start.toISOString().slice(0, 10), periodEnd: end.toISOString().slice(0, 10) };
+}
 const projectSlugs = [`journey-origin-${suffix}`, `journey-once-${suffix}`, `journey-auto-${suffix}`];
 const createdUserIds = [];
 const createdProjectIds = [];
@@ -148,8 +156,7 @@ test("complete investor journey through HTTP APIs", async () => {
   const firstPayment = await createAndPayDividend({
     admin,
     periodLabel: `first-${suffix.slice(0, 24)}`,
-    periodStart: "2026-11-01",
-    periodEnd: "2026-11-30",
+    ...monthPeriod(0),
     projectId: fixtures.origin.id
   });
   await prisma.project.update({
@@ -179,8 +186,7 @@ test("complete investor journey through HTTP APIs", async () => {
   const secondPayment = await createAndPayDividend({
     admin,
     periodLabel: `second-${suffix.slice(0, 23)}`,
-    periodStart: "2026-12-01",
-    periodEnd: "2026-12-31",
+    ...monthPeriod(1),
     projectId: fixtures.origin.id
   });
 
