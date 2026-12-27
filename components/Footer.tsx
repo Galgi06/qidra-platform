@@ -7,7 +7,6 @@ import { getSiteContent } from "@/lib/site-content";
 export async function Footer({ locale }: { locale: Locale }) {
   const isRu = locale === "ru";
   const content = await getSiteContent();
-  const telegramHref = resolveSocialHref(content.footer.socialLinks.telegram, "https://t.me/qidra");
   const instagramHref = resolveSocialHref(content.footer.socialLinks.instagram, "https://www.instagram.com/qidra.io?igsh=M3J1eTZsNmR2cmFr");
   const whatsappHref = resolveSocialHref(content.footer.socialLinks.whatsapp);
   const projectLinks = uniqueLinks(content.footer.projectLinks);
@@ -18,7 +17,7 @@ export async function Footer({ locale }: { locale: Locale }) {
         <div className="grid content-start gap-10">
           <Image src="/assets/brand/qidra-logo-light.png" alt="Qidra" width={190} height={76} className="h-14 w-auto object-contain" />
           <div className="flex gap-5">
-            <SocialLink kind="telegram" label="Telegram" href={telegramHref} />
+            <SocialLink kind="qidra" label="Qidra Messenger" href="https://web-qidra.com/@qidramarketplace" />
             <SocialLink kind="instagram" label="Instagram" href={instagramHref} />
             {whatsappHref ? <SocialLink kind="whatsapp" label="WhatsApp" href={whatsappHref} /> : null}
           </div>
@@ -63,7 +62,7 @@ export async function Footer({ locale }: { locale: Locale }) {
   );
 }
 
-function SocialLink({ kind, label, href }: { kind: "telegram" | "instagram" | "whatsapp"; label: string; href: string }) {
+function SocialLink({ kind, label, href }: { kind: "qidra" | "instagram" | "whatsapp"; label: string; href: string }) {
   return (
     <Link
       href={href}
@@ -75,12 +74,14 @@ function SocialLink({ kind, label, href }: { kind: "telegram" | "instagram" | "w
   );
 }
 
-function SocialIcon({ kind }: { kind: "telegram" | "instagram" | "whatsapp" }) {
-  if (kind === "telegram") {
+function SocialIcon({ kind }: { kind: "qidra" | "instagram" | "whatsapp" }) {
+  if (kind === "qidra") {
     return (
       <svg aria-hidden="true" className="size-7" fill="none" viewBox="0 0 28 28">
-        <path d="M24.5 4.7 3.8 12.9c-1.1.5-1.1 2.1.1 2.4l5.2 1.5 2 6.3c.4 1.2 1.9 1.5 2.7.5l3-3.8 5.3 3.9c1 .7 2.4.1 2.6-1.2l2.5-15.7c.2-1.4-1.2-2.6-2.7-2.1Z" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" />
-        <path d="m9.4 16.7 10-6.3-7.8 8.8" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" />
+        <path d="M6 19v4l5-3h8a4 4 0 0 0 4-4V9a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v7a4 4 0 0 0 1 3Z" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" />
+        <circle cx="10" cy="12.5" r="1" fill="currentColor" />
+        <circle cx="14" cy="12.5" r="1" fill="currentColor" />
+        <circle cx="18" cy="12.5" r="1" fill="currentColor" />
       </svg>
     );
   }
