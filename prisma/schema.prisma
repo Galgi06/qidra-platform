@@ -504,6 +504,7 @@ model InvestmentApplication {
   contractAcceptedAt DateTime?
   closedAt           DateTime?
   closeReason        String?            @db.Text
+  dividendExcludedFrom DateTime?
   contactDetails     Json?
   adminNote          String?
   createdAt          DateTime           @default(now())

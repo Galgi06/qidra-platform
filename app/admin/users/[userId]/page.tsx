@@ -586,6 +586,7 @@ export default async function AdminUserDetailPage({
                     <ContractDossierCard
                       key={item.id}
                       application={item}
+                      canTransfer={session.user?.role === Role.SUPER_ADMIN}
                       locale={locale}
                       transactions={walletTransactions.filter((transaction) => contractRelatedTransaction(transaction, item.id))}
                     />
@@ -1210,6 +1211,9 @@ function TronGridDossierCheckForm({ endpoint, locale }: { endpoint: string; loca
 type ContractApplication = {
   adminNote: string | null;
   amountUsdt: { toString(): string };
+  closedAt: Date | null;
+  closeReason: string | null;
+  dividendExcludedFrom: Date | null;
   contractAcceptedAt: Date | null;
   createdAt: Date;
   dividendPayments: {
@@ -1263,10 +1267,12 @@ type ClientWalletTransaction = {
 
 function ContractDossierCard({
   application,
+  canTransfer,
   locale,
   transactions
 }: {
   application: ContractApplication;
+  canTransfer: boolean;
   locale: Locale;
   transactions: ClientWalletTransaction[];
 }) {
@@ -1290,6 +1296,39 @@ function ContractDossierCard({
         </div>
         <StatusPill label={investmentStatusLabel(application.status, locale)} tone={investmentTone(application.status)} />
       </div>
+
+      {application.status === InvestmentStatus.CLOSED ? (
+        <div className="grid gap-3 md:grid-cols-3">
+          <InfoBlock label={isRu ? "Дата закрытия" : "Closure date"} value={application.closedAt ? formatDateTime(application.closedAt, locale) : null} locale={locale} />
+          <InfoBlock label={isRu ? "Причина закрытия" : "Closure reason"} value={application.closeReason} locale={locale} />
+          <InfoBlock label={isRu ? "Исключён из начислений с" : "Dividend exclusion from"} value={application.dividendExcludedFrom?.toISOString().slice(0, 10)} locale={locale} />
+        </div>
+      ) : null}
+      {canTransfer && application.status === InvestmentStatus.CONFIRMED ? (
+        <details className="rounded-qidra border border-qidra-grayLight bg-white p-4">
+          <summary className="cursor-pointer font-medium">{isRu ? "Закрыть как перенесённый" : "Close as transferred"}</summary>
+          <p className="my-3 text-14">{isRu
+            ? "Только для позиции, уже учтённой на другой платформе. Кошелёк не меняется. Периоды, заканчивающиеся в указанную дату или позже, исключаются."
+            : "Only for a position already recorded on another platform. The wallet is not changed. Periods ending on or after the cutoff are excluded."}</p>
+          <FeedbackForm
+            className="grid gap-3"
+            endpoint={`/api/admin/investments/${application.id}/transfer?lang=${locale}`}
+            feedback={{
+              title: isRu ? "Договор закрыт" : "Contract closed",
+              text: isRu ? "История сохранена. Кошелёк не изменён." : "History was preserved. The wallet was not changed.",
+              tone: "success",
+              buttonLabel: isRu ? "Понятно" : "Got it",
+              dismissLabel: isRu ? "Закрыть" : "Close"
+            }}
+            refreshOnSuccess
+          >
+            <label>{isRu ? "Исключить из начислений с" : "Exclude from dividends starting on"} <input name="dividendExcludedFrom" type="date" required /></label>
+            <label className="grid gap-1">{isRu ? "Причина (видна участнику)" : "Reason (visible to the participant)"} <textarea className="rounded border p-2" name="reason" minLength={10} maxLength={500} required /></label>
+            <label>{isRu ? "Введите TRANSFER" : "Enter TRANSFER"} <input className="rounded border p-2" name="confirmation" required /></label>
+            <Button type="submit">{isRu ? "Закрыть без проводки" : "Close without a wallet entry"}</Button>
+          </FeedbackForm>
+        </details>
+      ) : null}
 
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
         <InfoBlock label={isRu ? "Сумма участия" : "Participation amount"} value={formatUsdt(application.amountUsdt)} locale={locale} />

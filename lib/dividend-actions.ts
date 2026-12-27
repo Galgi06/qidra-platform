@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { saveProjectReportFile } from "@/lib/company-workspace";
 import { deleteStoredFile } from "@/lib/file-storage";
+import { hasExcludedDividendPayment, lockDividendProject } from "@/lib/dividend-transfer-guard";
 import { prisma } from "@/lib/prisma";
 import {
   buildDividendPreview,
@@ -243,6 +244,7 @@ async function calculatePeriod(data: CalculateDividendPayload, actorId: string |
   });
 
   const result = await prisma.$transaction(async (tx) => {
+    await lockDividendProject(tx, data.projectId);
     const existingPeriod = await tx.projectDividendPeriod.findUnique({
       where: { projectId_periodLabel: { projectId: data.projectId, periodLabel: data.periodLabel } },
       include: { payments: true }
@@ -264,7 +266,10 @@ async function calculatePeriod(data: CalculateDividendPayload, actorId: string |
     const investments = await tx.investmentApplication.findMany({
       where: {
         projectId: data.projectId,
-        status: InvestmentStatus.CONFIRMED
+        OR: [
+          { status: InvestmentStatus.CONFIRMED },
+          { status: InvestmentStatus.CLOSED, dividendExcludedFrom: { gt: periodEnd } }
+        ]
       },
       include: {
         user: {
@@ -282,7 +287,7 @@ async function calculatePeriod(data: CalculateDividendPayload, actorId: string |
         amountUsdt: investment.amountUsdt,
         enteredAt: investment.contractAcceptedAt ?? investment.createdAt,
         id: investment.id,
-        isActive: investment.status === InvestmentStatus.CONFIRMED,
+        isActive: true,
         participantName: investment.user.name?.trim() || investment.user.email,
         platformSource: "QIDRA",
         userId: investment.userId
@@ -516,8 +521,12 @@ async function approvePeriod(periodId: string, adminNote: string | undefined, ac
 
   try {
     await prisma.$transaction(async (tx) => {
+      await lockDividendProject(tx, period.projectId);
+      if (await hasExcludedDividendPayment(tx, periodId, period.periodEnd)) {
+        throw new Error("dividend_transfer_requires_reconciliation");
+      }
       const periodClaim = await tx.projectDividendPeriod.updateMany({
-        where: { id: periodId, status: DividendPeriodStatus.DRAFT },
+        where: { id: periodId, status: DividendPeriodStatus.DRAFT, draftVersion: period.draftVersion },
         data: {
           status: DividendPeriodStatus.APPROVED,
           approvedAt: new Date(),
@@ -558,6 +567,7 @@ async function approvePeriod(periodId: string, adminNote: string | undefined, ac
       });
     });
   } catch (error) {
+    if (error instanceof Error && error.message === "dividend_transfer_requires_reconciliation") return transferredDividendConflict(localeRu);
     if (error instanceof Error && error.message === "dividend_period_already_processed") {
       return NextResponse.json(
         {
@@ -608,9 +618,13 @@ async function payPeriod(periodId: string, adminNote: string | undefined, actorI
 
   try {
     await prisma.$transaction(async (tx) => {
+      await lockDividendProject(tx, period.projectId);
+      if (await hasExcludedDividendPayment(tx, periodId, period.periodEnd)) {
+        throw new Error("dividend_transfer_requires_reconciliation");
+      }
       const paidAt = new Date();
       const periodClaim = await tx.projectDividendPeriod.updateMany({
-        where: { id: periodId, status: DividendPeriodStatus.APPROVED },
+        where: { id: periodId, status: DividendPeriodStatus.APPROVED, draftVersion: period.draftVersion },
         data: {
           status: DividendPeriodStatus.PAID,
           paidAt,
@@ -695,6 +709,7 @@ async function payPeriod(periodId: string, adminNote: string | undefined, actorI
       });
     });
   } catch (error) {
+    if (error instanceof Error && error.message === "dividend_transfer_requires_reconciliation") return transferredDividendConflict(localeRu);
     if (error instanceof Error && ["dividend_period_already_processed", "dividend_payment_already_processed"].includes(error.message)) {
       return NextResponse.json(
         {
@@ -730,6 +745,15 @@ async function payPeriod(periodId: string, adminNote: string | undefined, actorI
         ? "Период закрыт без начислений, потому что пул участников равен нулю."
         : "The period was closed without accruals because the participant pool is zero."
   });
+}
+
+function transferredDividendConflict(ru: boolean) {
+  return NextResponse.json({
+    title: ru ? "Период требует сверки" : "Period requires reconciliation",
+    message: ru
+      ? "В расчёте есть перенесённый договор. Пересчитайте черновик. Если период уже утверждён, отмените его и подготовьте новый расчёт с другой меткой периода."
+      : "This calculation includes a transferred contract. Recalculate the draft. If already approved, cancel it and prepare a new calculation with a different period label."
+  }, { status: 409 });
 }
 
 async function cancelPeriod(periodId: string, adminNote: string | undefined, actorId: string | undefined, localeRu: boolean) {

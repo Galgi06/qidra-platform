@@ -49,6 +49,9 @@ after(async () => {
 });
 
 test("complete investor journey through HTTP APIs", async () => {
+  const home = await fetch(`${baseUrl}/?lang=en`);
+  assert.equal(home.status, 200);
+  assert.match(await home.text(), /<a\b(?=[^>]*aria-label="Qidra Messenger")(?=[^>]*href="https:\/\/web-qidra\.com\/@qidramarketplace")[^>]*>/);
   const fixtures = await createFixtures();
   const investor = new HttpSession(baseUrl);
   const admin = new HttpSession(baseUrl);
@@ -230,6 +233,66 @@ test("complete investor journey through HTTP APIs", async () => {
   assert.equal(fallbackOrders.length, 1);
   assert.equal(fallbackOrders[0].fallbackReason, "invalid_amount");
   assert.equal(savedWithdrawal.status, "REJECTED");
+
+  const originalPayments = await prisma.dividendPayment.findMany({
+    where: { investmentId: originalInvestment.id }, orderBy: { id: "asc" }
+  });
+  const latestPeriod = await prisma.projectDividendPeriod.findFirstOrThrow({
+    where: { projectId: fixtures.origin.id, status: "PAID" }, orderBy: { periodEnd: "desc" }
+  });
+  const cutoff = new Date(latestPeriod.periodEnd);
+  cutoff.setUTCDate(cutoff.getUTCDate() + 1);
+  const dateOnly = (date) => date.toISOString().slice(0, 10);
+  const transfer = (session, date) => session.request(`/api/admin/investments/${originalInvestment.id}/transfer?lang=en`, {
+    method: "POST",
+    json: { confirmation: "TRANSFER", dividendExcludedFrom: dateOnly(date), reason: "Position recorded on the receiving platform." }
+  });
+  const walletEntries = await prisma.walletTransaction.count({ where: { walletId: wallet.id } });
+  const periodLabel = `transfer-${suffix.slice(0, 20)}`;
+  const calculate = (pool) => admin.request("/api/admin/dividends?lang=en", {
+    method: "POST",
+    json: { action: "calculate", calculationMode: "READY_POOL", confirmation: "CONFIRM", periodLabel,
+      periodStart: dateOnly(cutoff), periodEnd: dateOnly(cutoff), projectId: fixtures.origin.id, qidraParticipantPoolUsdt: pool }
+  });
+  await expectJson(calculate(100), 200);
+  const affectedPeriod = await prisma.projectDividendPeriod.findUniqueOrThrow({
+    where: { projectId_periodLabel: { projectId: fixtures.origin.id, periodLabel } }
+  });
+  await prisma.projectReport.create({
+    data: { projectId: fixtures.origin.id, period: periodLabel, fileUrl: `storage/project-submissions/e2e-${affectedPeriod.id}.pdf`, titleEn: "Test report", titleRu: "Test report" }
+  });
+  const dividendAction = (action) => admin.request("/api/admin/dividends?lang=en", {
+    method: "POST", json: { action, confirmation: "CONFIRM", periodId: affectedPeriod.id }
+  });
+  await expectJson(dividendAction("approve"), 200);
+  await expectJson(transfer(investor, cutoff), 403);
+  await expectJson(transfer(admin, latestPeriod.periodEnd), 409);
+  await expectJson(transfer(admin, cutoff), 200);
+  await expectJson(transfer(admin, cutoff), 409);
+  await expectJson(dividendAction("pay"), 409);
+  await expectJson(dividendAction("cancel"), 200);
+  const newPeriod = await admin.request("/api/admin/dividends?lang=en", {
+    method: "POST",
+    json: { action: "calculate", calculationMode: "READY_POOL", confirmation: "CONFIRM", periodLabel: `${periodLabel}-new`,
+      periodStart: dateOnly(cutoff), periodEnd: dateOnly(cutoff), projectId: fixtures.origin.id, qidraParticipantPoolUsdt: 100 }
+  });
+  await expectJson(newPeriod, 200);
+  const recalculated = await prisma.projectDividendPeriod.findUniqueOrThrow({
+    where: { projectId_periodLabel: { projectId: fixtures.origin.id, periodLabel: `${periodLabel}-new` } },
+    include: { payments: true }
+  });
+  assert.ok(recalculated.payments.length > 0);
+  assert.ok(recalculated.payments.every(({ investmentId }) => investmentId !== originalInvestment.id));
+  assert.deepEqual(await prisma.wallet.findUniqueOrThrow({ where: { id: wallet.id } }), finalWallet);
+  assert.equal(await prisma.walletTransaction.count({ where: { walletId: wallet.id } }), walletEntries);
+  assert.deepEqual(await prisma.dividendPayment.findMany({
+    where: { id: { in: originalPayments.map(({ id }) => id) } }, orderBy: { id: "asc" }
+  }), originalPayments);
+  const closed = await prisma.investmentApplication.findUniqueOrThrow({ where: { id: originalInvestment.id } });
+  assert.equal(closed.status, "CLOSED");
+  const contractPage = await investor.request(`/investor/investments/${originalInvestment.id}?lang=en`);
+  assert.equal(contractPage.status, 200);
+  assert.match(await contractPage.text(), /Position recorded on the receiving platform/);
 });
 
 async function createFixtures() {
