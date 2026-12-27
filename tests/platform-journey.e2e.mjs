@@ -276,7 +276,13 @@ test("complete investor journey through HTTP APIs", async () => {
     json: { action: "calculate", calculationMode: "READY_POOL", confirmation: "CONFIRM", periodLabel: `${periodLabel}-new`,
       periodStart: dateOnly(cutoff), periodEnd: dateOnly(cutoff), projectId: fixtures.origin.id, qidraParticipantPoolUsdt: 100 }
   });
-  await expectJson(newPeriod, 400);
+  await expectJson(newPeriod, 200);
+  const recalculated = await prisma.projectDividendPeriod.findUniqueOrThrow({
+    where: { projectId_periodLabel: { projectId: fixtures.origin.id, periodLabel: `${periodLabel}-new` } },
+    include: { payments: true }
+  });
+  assert.ok(recalculated.payments.length > 0);
+  assert.ok(recalculated.payments.every(({ investmentId }) => investmentId !== originalInvestment.id));
   assert.deepEqual(await prisma.wallet.findUniqueOrThrow({ where: { id: wallet.id } }), finalWallet);
   assert.equal(await prisma.walletTransaction.count({ where: { walletId: wallet.id } }), walletEntries);
   assert.deepEqual(await prisma.dividendPayment.findMany({
