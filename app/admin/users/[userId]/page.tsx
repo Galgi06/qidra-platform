@@ -1798,6 +1798,7 @@ function paymentTone(status: PaymentStatus, type: TransactionType): Tone {
 }
 
 function investmentStatusLabel(status: InvestmentStatus, locale: Locale) {
+  if (status === InvestmentStatus.CLOSED) return locale === "ru" ? "Закрыт" : "Closed";
   if (status === InvestmentStatus.CONFIRMED) return locale === "ru" ? "Подтверждено" : "Confirmed";
   if (status === InvestmentStatus.REJECTED) return locale === "ru" ? "Отклонено" : "Rejected";
   if (status === InvestmentStatus.CANCELLED) return locale === "ru" ? "Отменено" : "Cancelled";
@@ -1814,7 +1815,7 @@ function dividendPaymentStatusLabel(status: DividendPaymentStatus, locale: Local
 function investmentTone(status: InvestmentStatus): Tone {
   if (status === InvestmentStatus.CONFIRMED) return "success";
   if (status === InvestmentStatus.REJECTED) return "danger";
-  if (status === InvestmentStatus.CANCELLED) return "neutral";
+  if (status === InvestmentStatus.CANCELLED || status === InvestmentStatus.CLOSED) return "neutral";
   return "warning";
 }
 
