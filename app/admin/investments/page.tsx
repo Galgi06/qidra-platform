@@ -611,6 +611,7 @@ function ActionButton({ confirm, disabled, locale }: { confirm: boolean; disable
 }
 
 function investmentStatus(status: string): BadgeStatus {
+  if (status === InvestmentStatus.CLOSED) return "closed";
   if (status === "CONFIRMED") return "confirmed";
   if (status === "REJECTED" || status === "CANCELLED") return "rejected";
   return "pending";

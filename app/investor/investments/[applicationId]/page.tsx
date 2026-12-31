@@ -404,7 +404,8 @@ function investmentTone(status: InvestmentStatus): "danger" | "neutral" | "succe
 
 function investmentBadgeStatus(status: InvestmentStatus): BadgeStatus {
   if (status === InvestmentStatus.CONFIRMED) return "confirmed";
-  if (status === InvestmentStatus.REJECTED || status === InvestmentStatus.CANCELLED || status === InvestmentStatus.CLOSED) return "rejected";
+  if (status === InvestmentStatus.CLOSED) return "closed";
+  if (status === InvestmentStatus.REJECTED || status === InvestmentStatus.CANCELLED) return "rejected";
   return "pending";
 }
 

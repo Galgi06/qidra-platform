@@ -40,7 +40,9 @@ export async function runFinancialReconciliation({ db, now = new Date(), notify 
         where: { status: "COMPLETED" },
         select: {
           id: true,
-          investmentApplication: { select: { amountUsdt: true, origin: true, projectId: true, status: true, userId: true } },
+          investmentApplication: {
+            select: { amountUsdt: true, closedAt: true, closeReason: true, dividendExcludedFrom: true, origin: true, projectId: true, status: true, userId: true }
+          },
           investmentApplicationId: true,
           investedAmountUsdt: true,
           targetProjectId: true,
@@ -133,10 +135,12 @@ export async function runFinancialReconciliation({ db, now = new Date(), notify 
 
   for (const order of completedReinvestments) {
     const application = order.investmentApplication;
+    const transferred = application?.status === "CLOSED" && application.closedAt &&
+      application.closeReason?.trim() && application.dividendExcludedFrom;
     if (
       !order.investmentApplicationId ||
       !application ||
-      application.status !== "CONFIRMED" ||
+      (application.status !== "CONFIRMED" && !transferred) ||
       application.origin !== "REINVESTMENT" ||
       application.userId !== order.userId ||
       application.projectId !== order.targetProjectId ||

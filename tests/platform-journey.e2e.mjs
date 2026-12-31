@@ -4,6 +4,7 @@ import path from "node:path";
 import { after, before, test } from "node:test";
 import bcrypt from "bcryptjs";
 import { PrismaClient } from "@prisma/client";
+import { runFinancialReconciliation } from "../scripts/reconcile-financial-ledger.mjs";
 
 const baseUrl = process.env.E2E_BASE_URL || "http://127.0.0.1:8092";
 const mailpitApiUrl = process.env.MAILPIT_API_URL || "http://127.0.0.1:58025";
@@ -155,6 +156,11 @@ test("complete investor journey through HTTP APIs", async () => {
     where: { projectId: fixtures.origin.id, userId: investorUser.id, status: "CONFIRMED" }
   });
   assert.equal(originalInvestment.amountUsdt.toString(), "1000");
+  // Use a date-only activation so the period includes entries on its final day.
+  await prisma.investmentApplication.update({
+    where: { id: originalInvestment.id },
+    data: { contractAcceptedAt: new Date(`${monthPeriod(0).periodStart}T00:00:00.000Z`) }
+  });
 
   const firstPayment = await createAndPayDividend({
     admin,
@@ -292,7 +298,28 @@ test("complete investor journey through HTTP APIs", async () => {
   assert.equal(closed.status, "CLOSED");
   const contractPage = await investor.request(`/investor/investments/${originalInvestment.id}?lang=en`);
   assert.equal(contractPage.status, 200);
-  assert.match(await contractPage.text(), /Position recorded on the receiving platform/);
+  const contractHtml = await contractPage.text();
+  assert.match(contractHtml, /Position recorded on the receiving platform/);
+  assert.match(contractHtml, />Closed<\/span>/);
+  const dossier = await admin.request(`/admin/users/${investorUser.id}?view=contracts&lang=ru`);
+  assert.equal(dossier.status, 200);
+  assert.match(await dossier.text(), />Закрыт<\/span>/);
+
+  const reinvestment = orders[0];
+  assert.ok(reinvestment.investmentApplicationId);
+  await expectJson(admin.request(`/api/admin/investments/${reinvestment.investmentApplicationId}/transfer?lang=en`, {
+    method: "POST",
+    json: { confirmation: "TRANSFER", dividendExcludedFrom: dateOnly(cutoff), reason: "Reinvestment transferred to another platform." }
+  }), 200);
+  const hasOrderMismatch = async () => {
+    const { findings } = await runFinancialReconciliation({ db: prisma, notify: false });
+    return findings.some(({ code, entityId }) => code === "completed_reinvestment_mismatch" && entityId === reinvestment.id);
+  };
+  assert.equal(await hasOrderMismatch(), false);
+  await prisma.investmentApplication.update({
+    where: { id: reinvestment.investmentApplicationId }, data: { amountUsdt: { increment: 1 } }
+  });
+  assert.equal(await hasOrderMismatch(), true);
 });
 
 async function createFixtures() {

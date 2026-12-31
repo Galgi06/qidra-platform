@@ -313,6 +313,7 @@ function CancelApplicationForm({ applicationId, locale }: { applicationId: strin
 }
 
 function investmentStatus(status: string): BadgeStatus {
+  if (status === InvestmentStatus.CLOSED) return "closed";
   if (status === InvestmentStatus.CONFIRMED) return "confirmed";
   if (status === InvestmentStatus.REJECTED || status === InvestmentStatus.CANCELLED) return "rejected";
   return "pending";
