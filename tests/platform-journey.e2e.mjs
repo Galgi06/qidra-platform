@@ -156,6 +156,11 @@ test("complete investor journey through HTTP APIs", async () => {
     where: { projectId: fixtures.origin.id, userId: investorUser.id, status: "CONFIRMED" }
   });
   assert.equal(originalInvestment.amountUsdt.toString(), "1000");
+  // Use a date-only activation so the period includes entries on its final day.
+  await prisma.investmentApplication.update({
+    where: { id: originalInvestment.id },
+    data: { contractAcceptedAt: new Date(`${monthPeriod(0).periodStart}T00:00:00.000Z`) }
+  });
 
   const firstPayment = await createAndPayDividend({
     admin,
